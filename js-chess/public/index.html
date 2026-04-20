@@ -92,27 +92,41 @@
                     <div class="player-info"><i class="fas fa-user-circle"></i> <span>White</span></div>
                     <div class="timer" id="timer-w">10:00</div>
                 </div>
-            </div>
 
-            <div class="game-info">
-                <div class="panel settings-panel">
+                <div class="panel settings-panel board-setup-panel">
                     <h3><i class="fas fa-cog"></i> Game Setup</h3>
-                    <div class="inline-controls">
+                    <div class="setup-inline-row">
                         <label>Time (min)
                             <input type="number" id="timeInput" value="10" min="1" max="180">
                         </label>
                         <label>Increment (sec)
                             <input type="number" id="incInput" value="0" min="0" max="60">
                         </label>
-                    </div>
-                    <div class="inline-controls" style="margin-top:10px;">
                         <button id="newGameBtn" class="btn primary" type="button"><i class="fas fa-play"></i> New Game</button>
                         <button id="exitBtn" class="btn secondary" type="button"><i class="fas fa-door-open"></i> Exit</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="game-info">
+                <div class="panel captures-panel">
+                    <h3><i class="fas fa-chess-pawn"></i> Pieces Lost</h3>
+                    <div class="captured-row">
+                        <span class="captured-label">Black Lost</span>
+                        <div id="captured-w" class="captured-pieces"></div>
+                    </div>
+                    <div class="captured-row">
+                        <span class="captured-label">White Lost</span>
+                        <div id="captured-b" class="captured-pieces"></div>
                     </div>
                 </div>
 
                 <div class="panel analysis-panel">
                     <h3><i class="fas fa-brain"></i> Stockfish Analysis</h3>
+                    <div id="analysisScoreSummary" class="analysis-score-summary">
+                        <div class="analysis-message">No game score yet. Run game analysis to fill this section.</div>
+                    </div>
+
                     <div class="input-group">
                         <label>Analysis Elo
                             <input type="number" id="analysisEloInput" value="1200" min="600" max="2800" step="50">
@@ -135,18 +149,19 @@
                     </div>
                 </div>
 
-                <div class="panel">
+                <div class="panel move-history-panel">
                     <h3>Move History</h3>
                     <div id="pgn" class="pgn-display"></div>
-                </div>
-
-                <div class="panel controls">
                     <button id="flipBtn" class="btn secondary" type="button"><i class="fas fa-retweet"></i> Flip Board</button>
                 </div>
+            </div>
 
-                <div class="panel captures">
-                    <div id="captured-w" class="captured-pieces"></div>
-                    <div id="captured-b" class="captured-pieces"></div>
+            <div class="analysis-results-column" id="analysis-results-column" style="display:none;">
+                <div class="panel analysis-results-panel">
+                    <h3><i class="fas fa-table"></i> Move Analysis</h3>
+                    <div id="analysisResultsOutput" class="analysis-results-output">
+                        <div class="analysis-message">Run "Analyze Played Game" to see detailed move analysis table.</div>
+                    </div>
                 </div>
             </div>
         </section>

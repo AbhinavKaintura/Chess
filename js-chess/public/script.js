@@ -42,7 +42,10 @@ const ui = {
     analyzePositionBtn: document.getElementById('analyzePositionBtn'),
     analyzeGameBtn: document.getElementById('analyzeGameBtn'),
     analyzePgnBtn: document.getElementById('analyzePgnBtn'),
+    analysisScoreSummary: document.getElementById('analysisScoreSummary'),
     analysisOutput: document.getElementById('analysisOutput'),
+    analysisResultsColumn: document.getElementById('analysis-results-column'),
+    analysisResultsOutput: document.getElementById('analysisResultsOutput'),
     pgnInput: document.getElementById('pgnInput'),
 
     timerWhite: document.getElementById('timer-w'),
@@ -407,6 +410,30 @@ function normalizePlayerPanelData(playerData, fallbackData) {
     };
 }
 
+function setGameAnalysisLayout(enabled) {
+    const active = Boolean(enabled);
+    ui.gameArea.classList.toggle('with-analysis-results', active);
+    if (ui.analysisResultsColumn) {
+        ui.analysisResultsColumn.style.display = active ? 'block' : 'none';
+    }
+}
+
+function setAnalysisResultsMessage(message, tone = 'neutral') {
+    if (!ui.analysisResultsOutput) return;
+    const toneClass = tone === 'error' ? 'error' : '';
+    ui.analysisResultsOutput.innerHTML = `<div class="analysis-message ${toneClass}">${escapeHtml(message)}</div>`;
+}
+
+function resetAnalysisPanels() {
+    if (ui.analysisScoreSummary) {
+        ui.analysisScoreSummary.innerHTML = '<div class="analysis-message">No game score yet. Run game analysis to fill this section.</div>';
+    }
+
+    setAnalysisResultsMessage('Run "Analyze Played Game" to see detailed move analysis table.');
+    setGameAnalysisLayout(false);
+    lastHighlightedAnalysisPly = null;
+}
+
 function getDisplayedPlyForAnalysisHighlight() {
     const historyLength = game.history({ verbose: true }).length;
 
@@ -422,8 +449,12 @@ function getDisplayedPlyForAnalysisHighlight() {
 }
 
 function syncActiveAnalysisMoveHighlight(shouldScroll = false) {
-    const moveRows = ui.analysisOutput.querySelectorAll('.analysis-move-row[data-ply]');
-    const chartBars = ui.analysisOutput.querySelectorAll('.analysis-chart-bar[data-ply]');
+    const moveRows = document.querySelectorAll(
+        '#analysisOutput .analysis-move-row[data-ply], #analysisResultsOutput .analysis-move-row[data-ply], #analysisResultsOutput .analysis-ply-cell[data-ply]'
+    );
+    const chartBars = document.querySelectorAll(
+        '#analysisOutput .analysis-chart-bar[data-ply], #analysisResultsOutput .analysis-chart-bar[data-ply]'
+    );
 
     if (moveRows.length === 0 && chartBars.length === 0) {
         lastHighlightedAnalysisPly = null;
@@ -439,8 +470,12 @@ function syncActiveAnalysisMoveHighlight(shouldScroll = false) {
         return;
     }
 
-    const activeRow = ui.analysisOutput.querySelector(`.analysis-move-row[data-ply="${activePly}"]`);
-    const activeBar = ui.analysisOutput.querySelector(`.analysis-chart-bar[data-ply="${activePly}"]`);
+    const activeRow = document.querySelector(
+        `#analysisResultsOutput .analysis-ply-cell[data-ply="${activePly}"], #analysisResultsOutput .analysis-move-row[data-ply="${activePly}"], #analysisOutput .analysis-move-row[data-ply="${activePly}"]`
+    );
+    const activeBar = document.querySelector(
+        `#analysisResultsOutput .analysis-chart-bar[data-ply="${activePly}"], #analysisOutput .analysis-chart-bar[data-ply="${activePly}"]`
+    );
 
     if (activeRow) {
         activeRow.classList.add('active');
@@ -504,6 +539,9 @@ function renderPositionAnalysis(data) {
         || (analysis.from && analysis.to ? `${analysis.from}${analysis.to}` : '-');
 
     const engineSettings = data.engineSettings || {};
+    const sourceLabel = engineSettings.source === 'local-stockfish'
+        ? 'Local Stockfish'
+        : 'Chess API';
 
     ui.analysisOutput.innerHTML = `
         <div class="analysis-position-card">
@@ -530,7 +568,7 @@ function renderPositionAnalysis(data) {
                 </div>
             </div>
             <div class="analysis-note">
-                ${escapeHtml(`Depth ${engineSettings.depth ?? '-'} | Max thinking ${engineSettings.maxThinkingTime ?? '-'} ms`)}
+                ${escapeHtml(`Source: ${sourceLabel} | Depth ${engineSettings.depth ?? '-'} | Max thinking ${engineSettings.maxThinkingTime ?? '-'} ms`)}
             </div>
             ${analysis.text ? `<div class="analysis-note">${escapeHtml(analysis.text)}</div>` : ''}
         </div>
@@ -542,8 +580,12 @@ function renderGameAnalysis(data) {
     const rows = Array.isArray(data.results) ? data.results : [];
     if (!rows.length) {
         renderAnalysisMessage('No move analysis data available for this game.', 'error');
+        setGameAnalysisLayout(true);
+        setAnalysisResultsMessage('No move analysis data available for this game.', 'error');
         return;
     }
+
+    setGameAnalysisLayout(true);
 
     const engineSettings = data.engineSettings || {};
     const summary = normalizeSummaryCounts(data.summary, rows);
@@ -581,49 +623,43 @@ function renderGameAnalysis(data) {
         })
     };
 
-    const renderPlayerColumn = (colorKey, playerData) => {
+    const analyzedCount = Number.isFinite(data.total) ? data.total : rows.length;
+    const sourceLabel = engineSettings.source === 'local-stockfish'
+        ? 'Local Stockfish'
+        : 'Chess API';
+
+    const renderScoreCard = (colorKey, playerData) => {
         const colorLabel = colorKey === 'white' ? 'White' : 'Black';
-        const heading = playerData.label.toLowerCase() === colorLabel.toLowerCase()
+        const title = playerData.label.toLowerCase() === colorLabel.toLowerCase()
             ? colorLabel
             : `${colorLabel} - ${playerData.label}`;
-
-        const summaryCards = QUALITY_ORDER.map((key) => {
-            const meta = getQualityMeta(key);
-            return `
-                <div class="analysis-summary-card ${meta.className}">
-                    <span>${escapeHtml(meta.label)}</span>
-                    <strong>${escapeHtml(playerData.summary[key])}</strong>
-                </div>
-            `;
-        }).join('');
+        const criticalCount = Number(playerData.summary.mistake || 0) + Number(playerData.summary.blunder || 0);
 
         return `
-            <section class="analysis-player-column ${colorKey}">
-                <h4>${escapeHtml(heading)}</h4>
-                <div class="analysis-player-summary-grid">${summaryCards}</div>
-                <div class="analysis-player-metrics">
-                    <div class="analysis-player-metric">
-                        <span>Elo</span>
-                        <strong>${escapeHtml(formatElo(playerData.elo))}</strong>
-                    </div>
-                    <div class="analysis-player-metric">
-                        <span>Game Rating</span>
-                        <strong>${escapeHtml(formatGameRating(playerData.gameRating))}</strong>
-                    </div>
-                    <div class="analysis-player-metric">
-                        <span>Moves</span>
-                        <strong>${escapeHtml(playerData.moveCount)}</strong>
-                    </div>
-                    <div class="analysis-player-metric">
-                        <span>Avg CPL</span>
-                        <strong>${escapeHtml(Number.isFinite(playerData.averageCpl) ? playerData.averageCpl : '-')}</strong>
-                    </div>
-                </div>
-            </section>
+            <div class="analysis-score-card ${colorKey}">
+                <h4>${escapeHtml(title)}</h4>
+                <strong>${escapeHtml(formatGameRating(playerData.gameRating))}</strong>
+                <span>Avg CPL: ${escapeHtml(Number.isFinite(playerData.averageCpl) ? playerData.averageCpl : '-')} | Mistake+Blunder: ${escapeHtml(criticalCount)}</span>
+                <span>Moves: ${escapeHtml(playerData.moveCount)} | Elo: ${escapeHtml(formatElo(playerData.elo))}</span>
+            </div>
         `;
     };
 
-    const moveRowsHtml = rows.map((row) => {
+    ui.analysisScoreSummary.innerHTML = `
+        <div class="analysis-score-meta">${escapeHtml(`Analyzed ${analyzedCount} plies | ${sourceLabel} | Depth ${engineSettings.depth ?? '-'} | ${engineSettings.maxThinkingTime ?? '-'} ms`)}</div>
+        <div class="analysis-score-grid">
+            ${renderScoreCard('white', players.white)}
+            ${renderScoreCard('black', players.black)}
+        </div>
+    `;
+
+    ui.analysisOutput.innerHTML = '<div class="analysis-message">Game analysis ready. Move table is shown beside the board.</div>';
+
+    const renderTableCell = (row) => {
+        if (!row) {
+            return '<div class="analysis-ply-empty"></div>';
+        }
+
         const meta = getQualityMeta(row.classification);
         const played = row.playedMoveSan || row.playedMoveLan || '-';
         const best = row.bestMoveSan || row.bestMoveLan || '-';
@@ -640,22 +676,51 @@ function renderGameAnalysis(data) {
         }
 
         return `
-            <div class="analysis-move-row ${meta.className} ${turnClass}" data-ply="${escapeHtml(row.ply)}">
-                <div class="analysis-move-header">
-                    <span class="analysis-ply">#${escapeHtml(row.ply)} ${escapeHtml(formatTurnLabel(row.turn))}</span>
+            <button type="button" class="analysis-ply-cell ${meta.className} ${turnClass}" data-ply="${escapeHtml(row.ply)}">
+                <div class="analysis-ply-cell-top">
+                    <span>#${escapeHtml(row.ply)} ${escapeHtml(formatTurnLabel(row.turn))}</span>
                     <span class="analysis-badge ${meta.className}">${escapeHtml(meta.label)}</span>
                 </div>
-                <div class="analysis-move-body">
+                <div class="analysis-ply-cell-main">
                     Played <strong>${escapeHtml(played)}</strong> | Best <strong>${escapeHtml(best)}</strong>
                 </div>
-                <div class="analysis-move-metrics">
-                    <span>CPL: ${escapeHtml(cpl)}</span>
-                    <span>Eval: ${escapeHtml(formatEvalDisplay(row.eval, row.mate))}</span>
+                <div class="analysis-ply-cell-sub">
+                    CPL: ${escapeHtml(cpl)} | Eval: ${escapeHtml(formatEvalDisplay(row.eval, row.mate))}
                 </div>
-                <div class="analysis-move-note">${escapeHtml(rowNote)}</div>
-            </div>
+                <div class="analysis-ply-cell-sub">${escapeHtml(rowNote)}</div>
+            </button>
         `;
-    }).join('');
+    };
+
+    const pairedMoves = new Map();
+    rows.forEach((row) => {
+        const moveNumber = Math.max(1, Math.ceil((Number(row.ply) || 1) / 2));
+        const existing = pairedMoves.get(moveNumber) || {
+            moveNumber,
+            white: null,
+            black: null
+        };
+
+        if (row.turn === 'b') {
+            existing.black = row;
+        } else {
+            existing.white = row;
+        }
+
+        pairedMoves.set(moveNumber, existing);
+    });
+
+    const moveTableRowsHtml = Array.from(pairedMoves.values())
+        .sort((a, b) => a.moveNumber - b.moveNumber)
+        .map((entry) => {
+            return `
+                <tr>
+                    <td class="analysis-move-number">${escapeHtml(entry.moveNumber)}</td>
+                    <td>${renderTableCell(entry.white)}</td>
+                    <td>${renderTableCell(entry.black)}</td>
+                </tr>
+            `;
+        }).join('');
 
     const maxCpl = rows.reduce((maxValue, row) => {
         if (!Number.isFinite(row.centipawnLoss)) return maxValue;
@@ -683,16 +748,11 @@ function renderGameAnalysis(data) {
         `;
     }).join('');
 
-    const analyzedCount = Number.isFinite(data.total) ? data.total : rows.length;
-    const headerText = `Analyzed ${analyzedCount} plies | Engine depth ${engineSettings.depth ?? '-'} | ${engineSettings.maxThinkingTime ?? '-'} ms`;
+    const overallText = `Overall best: ${summary.best + summary.brilliant} | Good: ${summary.good} | Mistakes/Blunders: ${summary.mistake + summary.blunder}`;
 
-    ui.analysisOutput.innerHTML = `
+    ui.analysisResultsOutput.innerHTML = `
         <div class="analysis-game-view">
-            <div class="analysis-note">${escapeHtml(headerText)}</div>
-            <div class="analysis-player-columns">
-                ${renderPlayerColumn('white', players.white)}
-                ${renderPlayerColumn('black', players.black)}
-            </div>
+            <div class="analysis-note">${escapeHtml(overallText)}</div>
             <div class="analysis-chart-wrap">
                 <div class="analysis-chart-header">
                     <span>Move Chart</span>
@@ -700,15 +760,25 @@ function renderGameAnalysis(data) {
                 </div>
                 <div class="analysis-move-chart">${chartBarsHtml}</div>
             </div>
-            <div class="analysis-game-shell">
-                <div class="analysis-move-list">${moveRowsHtml}</div>
+            <div class="analysis-move-table-wrap">
+                <table class="analysis-move-table">
+                    <thead>
+                        <tr>
+                            <th class="analysis-move-number">#</th>
+                            <th>White</th>
+                            <th>Black</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${moveTableRowsHtml}
+                    </tbody>
+                </table>
             </div>
-            <div class="analysis-note">Overall best: ${escapeHtml(summary.best + summary.brilliant)} | Good: ${escapeHtml(summary.good)} | Mistakes/Blunders: ${escapeHtml(summary.mistake + summary.blunder)}</div>
             ${data.truncated ? `<div class="analysis-note">${escapeHtml('Analysis truncated to first 120 plies.')}</div>` : ''}
         </div>
     `;
 
-    ui.analysisOutput.querySelectorAll('.analysis-move-row[data-ply], .analysis-chart-bar[data-ply]').forEach((element) => {
+    ui.analysisResultsOutput.querySelectorAll('.analysis-ply-cell[data-ply], .analysis-chart-bar[data-ply]').forEach((element) => {
         element.addEventListener('click', () => {
             jumpToAnalyzedPly(element.dataset.ply);
         });
@@ -736,7 +806,7 @@ async function postJson(url, payload) {
 
 function enterGameView() {
     ui.setupArea.style.display = 'none';
-    ui.gameArea.style.display = 'flex';
+    ui.gameArea.style.display = 'grid';
 }
 
 function setMode(mode) {
@@ -787,6 +857,7 @@ function resetClientStateForNewGame() {
     reviewPlyIndex = null;
     waitingForEngine = false;
     fenTimeline = [game.fen()];
+    resetAnalysisPanels();
 }
 
 function initGame(options = {}) {
@@ -1425,6 +1496,8 @@ async function analyzePlayedGame() {
         const playerIdentity = buildPlayerIdentityForCurrentGame(elo);
 
         setAnalysisOutput(`Analyzing ${payload.playedMoves.length} plies from the current game...`);
+        setGameAnalysisLayout(true);
+        setAnalysisResultsMessage(`Analyzing ${payload.playedMoves.length} plies...`);
 
         const data = await postJson('/api/engine/analyze-game', {
             ...payload,
@@ -1435,6 +1508,8 @@ async function analyzePlayedGame() {
         renderGameAnalysis(data);
     } catch (error) {
         renderAnalysisMessage(`Game analysis failed: ${error.message}`, 'error');
+        setGameAnalysisLayout(true);
+        setAnalysisResultsMessage(`Game analysis failed: ${error.message}`, 'error');
     }
 }
 
@@ -1444,6 +1519,8 @@ async function analyzePgnInput() {
         const payload = parsePgnToPayload(ui.pgnInput.value);
 
         setAnalysisOutput(`Analyzing ${payload.playedMoves.length} plies from pasted PGN...`);
+        setGameAnalysisLayout(true);
+        setAnalysisResultsMessage(`Analyzing ${payload.playedMoves.length} plies from PGN...`);
 
         const data = await postJson('/api/engine/analyze-game', {
             ...payload,
@@ -1457,6 +1534,8 @@ async function analyzePgnInput() {
         renderGameAnalysis(data);
     } catch (error) {
         renderAnalysisMessage(`PGN analysis failed: ${error.message}`, 'error');
+        setGameAnalysisLayout(true);
+        setAnalysisResultsMessage(`PGN analysis failed: ${error.message}`, 'error');
     }
 }
 
@@ -1542,6 +1621,10 @@ function restartCurrentModeGame() {
     }
 
     if (gameMode === MODES.SINGLEPLAYER) {
+        engineElo = parseElo(ui.engineEloInput.value);
+        ui.engineEloInput.value = String(engineElo);
+        ui.analysisEloInput.value = String(engineElo);
+
         increment = inc;
         whiteTime = mins * 60;
         blackTime = mins * 60;
@@ -1713,6 +1796,7 @@ function init() {
     initSocketHandlers();
     initUiHandlers();
     autoJoinFromUrlIfPresent();
+    resetAnalysisPanels();
 
     updateCoordinates();
     updateStatus();

@@ -26,12 +26,12 @@ body {
     display: flex;
     justify-content: center;
     align-items: flex-start;
-    padding: 20px;
+    padding: 10px;
 }
 
 .app-container {
     width: 100%;
-    max-width: 1280px;
+    max-width: 1840px;
 }
 
 header {
@@ -180,18 +180,42 @@ textarea {
 }
 
 .game-area {
-    display: flex;
-    gap: 18px;
+    display: grid;
+    grid-template-columns: minmax(560px, 1.06fr) minmax(340px, 0.72fr);
+    gap: 16px;
     align-items: flex-start;
+    width: 100%;
+}
+
+.game-area.with-analysis-results {
+    grid-template-columns: minmax(540px, 1fr) minmax(320px, 0.64fr) minmax(420px, 0.94fr);
 }
 
 .board-column {
-    width: 700px;
-    max-width: 100%;
-    flex-shrink: 0;
+    width: 100%;
     display: flex;
     flex-direction: column;
     gap: 12px;
+}
+
+.board-setup-panel {
+    margin-top: 2px;
+}
+
+.setup-inline-row {
+    display: grid;
+    grid-template-columns: minmax(120px, 1fr) minmax(130px, 1fr) minmax(120px, 0.9fr) minmax(110px, 0.8fr);
+    gap: 10px;
+    align-items: end;
+}
+
+.setup-inline-row label {
+    margin: 0;
+}
+
+.setup-inline-row .btn {
+    width: 100%;
+    min-height: 40px;
 }
 
 .player-bar {
@@ -368,12 +392,107 @@ textarea {
 }
 
 .game-info {
-    width: 360px;
-    max-width: 100%;
-    flex-shrink: 0;
+    width: 100%;
     display: flex;
     flex-direction: column;
     gap: 12px;
+}
+
+.analysis-results-column {
+    width: 100%;
+}
+
+.analysis-results-panel {
+    min-height: 100%;
+}
+
+.analysis-results-output {
+    background: #131813;
+    border: 1px solid #465245;
+    border-radius: 8px;
+    padding: 10px;
+    color: #edf2ea;
+    font-size: 0.84rem;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-height: calc(100vh - 120px);
+    overflow-y: auto;
+}
+
+.analysis-score-summary {
+    margin-bottom: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.analysis-score-meta {
+    border: 1px solid #445146;
+    border-radius: 8px;
+    background: #181f18;
+    color: #d4decf;
+    font-size: 0.78rem;
+    padding: 6px 8px;
+}
+
+.analysis-score-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+
+.analysis-score-card {
+    border: 1px solid #435143;
+    border-radius: 8px;
+    background: #172017;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.analysis-score-card h4 {
+    color: #ecf2e9;
+    font-size: 0.81rem;
+    font-weight: 700;
+}
+
+.analysis-score-card strong {
+    color: #f6faf3;
+    font-size: 1rem;
+}
+
+.analysis-score-card span {
+    color: #b7c3b3;
+    font-size: 0.74rem;
+}
+
+.analysis-panel .analysis-output {
+    max-height: 190px;
+}
+
+.captures-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.captured-row {
+    border: 1px solid #445144;
+    border-radius: 8px;
+    background: #151b15;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.captured-label {
+    color: #b9c4b4;
+    font-size: 0.74rem;
+    font-weight: 700;
+    letter-spacing: 0.25px;
 }
 
 .inline-controls {
@@ -597,6 +716,119 @@ textarea {
     display: block;
 }
 
+.analysis-move-table-wrap {
+    border: 1px solid #465245;
+    border-radius: 10px;
+    background: #141b14;
+    overflow: auto;
+}
+
+.analysis-move-table {
+    width: 100%;
+    min-width: 680px;
+    border-collapse: separate;
+    border-spacing: 0;
+}
+
+.analysis-move-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: #1d271e;
+    color: #e8efe2;
+    font-size: 0.79rem;
+    text-transform: uppercase;
+    letter-spacing: 0.35px;
+    text-align: left;
+    border-bottom: 1px solid #3f4b40;
+    padding: 8px;
+}
+
+.analysis-move-table th.analysis-move-number,
+.analysis-move-table td.analysis-move-number {
+    width: 54px;
+    min-width: 54px;
+    text-align: center;
+}
+
+.analysis-move-table tbody td {
+    border-bottom: 1px solid #2f3a30;
+    padding: 7px;
+    vertical-align: top;
+}
+
+.analysis-move-table tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.analysis-ply-cell {
+    border: 1px solid #445043;
+    border-left: 4px solid #7f897f;
+    border-radius: 8px;
+    background: #182018;
+    color: #dfe7da;
+    padding: 8px;
+    width: 100%;
+    text-align: left;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    cursor: pointer;
+}
+
+.analysis-ply-cell:hover {
+    filter: brightness(1.06);
+}
+
+.analysis-ply-cell.analysis-turn-white {
+    border-left-color: #bfe08f;
+}
+
+.analysis-ply-cell.analysis-turn-black {
+    border-left-color: #7ec1d8;
+}
+
+.analysis-ply-cell.active {
+    border-color: #f1f4bc;
+    box-shadow: 0 0 0 2px rgba(241, 244, 188, 0.25);
+    background: #222b1d;
+}
+
+.analysis-ply-cell-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+}
+
+.analysis-ply-cell-top span {
+    color: #d9e1d3;
+    font-size: 0.77rem;
+    font-weight: 700;
+}
+
+.analysis-ply-cell-main {
+    color: #d6dfd1;
+    line-height: 1.25;
+    font-size: 0.84rem;
+}
+
+.analysis-ply-cell-main strong {
+    color: #ffffff;
+}
+
+.analysis-ply-cell-sub {
+    color: #b9c4b4;
+    font-size: 0.74rem;
+}
+
+.analysis-ply-empty {
+    border: 1px dashed #4a564a;
+    border-radius: 8px;
+    background: #141b14;
+    min-height: 82px;
+}
+
 .analysis-summary {
     display: grid;
     gap: 8px;
@@ -743,6 +975,16 @@ textarea {
     white-space: pre-wrap;
 }
 
+.move-history-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.move-history-panel .btn {
+    width: 100%;
+}
+
 .controls {
     display: flex;
     gap: 10px;
@@ -763,19 +1005,35 @@ textarea {
 }
 
 @media (max-width: 1100px) {
-    .game-area {
-        flex-direction: column;
+    .game-area,
+    .game-area.with-analysis-results {
+        grid-template-columns: 1fr;
     }
 
     .board-column,
-    .game-info {
+    .game-info,
+    .analysis-results-column {
         width: 100%;
+    }
+
+    .analysis-results-output {
+        max-height: 560px;
+    }
+}
+
+@media (min-width: 1101px) and (max-width: 1360px) {
+    .game-area.with-analysis-results {
+        grid-template-columns: minmax(520px, 1fr) minmax(320px, 0.8fr);
+    }
+
+    .analysis-results-column {
+        grid-column: 1 / -1;
     }
 }
 
 @media (max-width: 680px) {
     body {
-        padding: 12px;
+        padding: 8px;
     }
 
     header {
@@ -796,11 +1054,19 @@ textarea {
         grid-template-columns: 1fr;
     }
 
+    .setup-inline-row {
+        grid-template-columns: 1fr 1fr;
+    }
+
     .controls {
         flex-direction: column;
     }
 
     .analysis-player-columns {
+        grid-template-columns: 1fr;
+    }
+
+    .analysis-score-grid {
         grid-template-columns: 1fr;
     }
 

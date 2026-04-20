@@ -1,5 +1,6 @@
 const axios = require('axios');
 const { eloToEngineOptions } = require('./config');
+const { analyzeFenWithLocalStockfish, analyzeFensWithLocalStockfish } = require('./localStockfishService');
 
 const CHESS_API_URL = 'https://chess-api.com/v1';
 const CHESS_API_TIMEOUT_MS = 20_000;
@@ -7,6 +8,9 @@ const MAX_ANALYSIS_PLY = 120;
 const MAX_DEPTH = 18;
 const MAX_THINKING_TIME_MS = 60000;
 const MATE_CP_BASE = 100000;
+const API_DAILY_LIMIT_PATTERN = /(HIGH_USAGE|too high daily usage|daily usage)/i;
+
+let forcedLocalEngineDateKey = null;
 
 const QUALITY_SCORE_MAP = Object.freeze({
     brilliant: 100,
@@ -209,6 +213,76 @@ function safeErrorMessage(error) {
     return 'Unknown engine error.';
 }
 
+function getDateKeyUtc() {
+    return new Date().toISOString().slice(0, 10);
+}
+
+function shouldForceLocalEngineToday() {
+    if (String(process.env.FORCE_LOCAL_STOCKFISH || '').trim() === '1') {
+        return true;
+    }
+
+    return forcedLocalEngineDateKey === getDateKeyUtc();
+}
+
+function markLocalEngineForToday() {
+    forcedLocalEngineDateKey = getDateKeyUtc();
+}
+
+function isApiDailyLimitError(errorOrMessage) {
+    const message = typeof errorOrMessage === 'string'
+        ? errorOrMessage
+        : safeErrorMessage(errorOrMessage);
+
+    return API_DAILY_LIMIT_PATTERN.test(String(message || ''));
+}
+
+function withEngineSource(engineSettings, source, fallbackActivated = false, engineBinary = null) {
+    return {
+        ...engineSettings,
+        source,
+        fallbackActivated,
+        engineBinary
+    };
+}
+
+function mapLocalAnalysisToPosition(localResult, fallbackFen) {
+    const analysis = localResult?.analysis || {};
+
+    return {
+        index: localResult?.index,
+        fen: fallbackFen,
+        bestMoveLan: analysis.lan || null,
+        bestMoveSan: analysis.san,
+        eval: analysis.eval,
+        depth: analysis.depth,
+        winChance: analysis.winChance,
+        mate: analysis.mate,
+        text: analysis.text,
+        error: localResult?.error || null
+    };
+}
+
+async function analyzePositionsWithLocalEngine({ fens, engineSettings }) {
+    const normalizedFens = (Array.isArray(fens) ? fens : []).map((fen) => normalizeFenForEngine(fen));
+    const localResult = await analyzeFensWithLocalStockfish({
+        fens: normalizedFens,
+        elo: engineSettings.elo,
+        depth: engineSettings.depth,
+        maxThinkingTime: engineSettings.maxThinkingTime
+    });
+
+    const positions = (localResult.results || []).map((entry, index) => {
+        const fallbackFen = fens[index] || entry.fen;
+        return mapLocalAnalysisToPosition(entry, fallbackFen);
+    });
+
+    return {
+        positions,
+        localEngineMeta: localResult.engine
+    };
+}
+
 function parseLanMove(lan) {
     if (typeof lan !== 'string' || lan.length < 4) {
         return { from: null, to: null, promotion: null };
@@ -255,62 +329,175 @@ async function callChessApi(payload) {
         }
     });
 
-    return response.data;
+    const data = response.data;
+    if (data && typeof data === 'object') {
+        const apiError = typeof data.error === 'string' ? data.error.trim() : '';
+        const responseType = typeof data.type === 'string' ? data.type.trim().toLowerCase() : '';
+
+        if (responseType === 'error' || apiError) {
+            throw new Error(apiError || 'Chess API returned an error response.');
+        }
+    }
+
+    return data;
 }
 
 async function getEngineMove({ fen, elo }) {
     const engineSettings = eloToEngineOptions(elo);
     const normalizedFen = normalizeFenForEngine(fen);
 
-    const response = await callChessApi({
-        fen: normalizedFen,
-        depth: engineSettings.depth,
-        maxThinkingTime: engineSettings.maxThinkingTime,
-        variants: 1
-    });
-
-    let move = normalizeApiMove(response);
-    if (!move.from || !move.to) {
-        const retryResponse = await callChessApi({
+    if (shouldForceLocalEngineToday()) {
+        const localResult = await analyzeFenWithLocalStockfish({
             fen: normalizedFen,
-            depth: Math.min(engineSettings.depth + 2, MAX_DEPTH),
-            maxThinkingTime: Math.min(engineSettings.maxThinkingTime + 20, MAX_THINKING_TIME_MS),
-            variants: 1
+            elo: engineSettings.elo,
+            depth: engineSettings.depth,
+            maxThinkingTime: engineSettings.maxThinkingTime
         });
 
-        move = normalizeApiMove(retryResponse);
-        if (!move.from || !move.to) {
-            throw new Error('Engine did not return a valid move.');
+        const move = localResult.analysis;
+        if (!move?.from || !move?.to) {
+            throw new Error('Local Stockfish did not return a valid move.');
         }
 
         return {
             move,
-            engineSettings,
-            raw: retryResponse
+            engineSettings: withEngineSource(
+                engineSettings,
+                'local-stockfish',
+                true,
+                localResult.engine?.binaryPath || null
+            ),
+            raw: localResult
         };
     }
 
-    return {
-        move,
-        engineSettings,
-        raw: response
-    };
+    try {
+        const response = await callChessApi({
+            fen: normalizedFen,
+            depth: engineSettings.depth,
+            maxThinkingTime: engineSettings.maxThinkingTime,
+            variants: 1
+        });
+
+        let move = normalizeApiMove(response);
+        if (!move.from || !move.to) {
+            const retryResponse = await callChessApi({
+                fen: normalizedFen,
+                depth: Math.min(engineSettings.depth + 2, MAX_DEPTH),
+                maxThinkingTime: Math.min(engineSettings.maxThinkingTime + 20, MAX_THINKING_TIME_MS),
+                variants: 1
+            });
+
+            move = normalizeApiMove(retryResponse);
+            if (!move.from || !move.to) {
+                throw new Error('Engine did not return a valid move.');
+            }
+
+            return {
+                move,
+                engineSettings: withEngineSource(engineSettings, 'chess-api'),
+                raw: retryResponse
+            };
+        }
+
+        return {
+            move,
+            engineSettings: withEngineSource(engineSettings, 'chess-api'),
+            raw: response
+        };
+    } catch (error) {
+        if (!isApiDailyLimitError(error)) {
+            throw error;
+        }
+
+        markLocalEngineForToday();
+
+        const localResult = await analyzeFenWithLocalStockfish({
+            fen: normalizedFen,
+            elo: engineSettings.elo,
+            depth: engineSettings.depth,
+            maxThinkingTime: engineSettings.maxThinkingTime
+        });
+
+        const move = localResult.analysis;
+        if (!move?.from || !move?.to) {
+            throw new Error('Local Stockfish did not return a valid move after API limit fallback.');
+        }
+
+        return {
+            move,
+            engineSettings: withEngineSource(
+                engineSettings,
+                'local-stockfish',
+                true,
+                localResult.engine?.binaryPath || null
+            ),
+            raw: localResult
+        };
+    }
 }
 
 async function analyzePosition({ fen, elo }) {
     const engineSettings = eloToEngineOptions(elo);
-    const response = await callChessApi({
-        fen: normalizeFenForEngine(fen),
-        depth: engineSettings.depth,
-        maxThinkingTime: engineSettings.maxThinkingTime,
-        variants: 1
-    });
+    const normalizedFen = normalizeFenForEngine(fen);
 
-    return {
-        analysis: normalizeApiMove(response),
-        engineSettings,
-        raw: response
-    };
+    if (shouldForceLocalEngineToday()) {
+        const localResult = await analyzeFenWithLocalStockfish({
+            fen: normalizedFen,
+            elo: engineSettings.elo,
+            depth: engineSettings.depth,
+            maxThinkingTime: engineSettings.maxThinkingTime
+        });
+
+        return {
+            analysis: localResult.analysis,
+            engineSettings: withEngineSource(
+                engineSettings,
+                'local-stockfish',
+                true,
+                localResult.engine?.binaryPath || null
+            ),
+            raw: localResult
+        };
+    }
+
+    try {
+        const response = await callChessApi({
+            fen: normalizedFen,
+            depth: engineSettings.depth,
+            maxThinkingTime: engineSettings.maxThinkingTime,
+            variants: 1
+        });
+
+        return {
+            analysis: normalizeApiMove(response),
+            engineSettings: withEngineSource(engineSettings, 'chess-api'),
+            raw: response
+        };
+    } catch (error) {
+        if (!isApiDailyLimitError(error)) {
+            throw error;
+        }
+
+        markLocalEngineForToday();
+        const localResult = await analyzeFenWithLocalStockfish({
+            fen: normalizedFen,
+            elo: engineSettings.elo,
+            depth: engineSettings.depth,
+            maxThinkingTime: engineSettings.maxThinkingTime
+        });
+
+        return {
+            analysis: localResult.analysis,
+            engineSettings: withEngineSource(
+                engineSettings,
+                'local-stockfish',
+                true,
+                localResult.engine?.binaryPath || null
+            ),
+            raw: localResult
+        };
+    }
 }
 
 async function analyzeGame({
@@ -324,6 +511,8 @@ async function analyzeGame({
     blackLabel = 'Black'
 }) {
     const engineSettings = eloToEngineOptions(elo);
+    let resolvedEngineSettings = withEngineSource(engineSettings, 'chess-api');
+
     const incomingFens = Array.isArray(fens) ? fens : [];
     const safeFenList = incomingFens.slice(0, MAX_ANALYSIS_PLY + 1);
     const moveCount = Math.min(
@@ -337,38 +526,73 @@ async function analyzeGame({
 
     const analyzedPositions = [];
 
-    for (let index = 0; index < safeFenList.length; index += 1) {
-        const fen = safeFenList[index];
-        const normalizedFen = normalizeFenForEngine(fen);
+    if (shouldForceLocalEngineToday()) {
+        const localBatch = await analyzePositionsWithLocalEngine({
+            fens: safeFenList,
+            engineSettings
+        });
 
-        try {
-            const response = await callChessApi({
-                fen: normalizedFen,
-                depth: engineSettings.depth,
-                maxThinkingTime: engineSettings.maxThinkingTime,
-                variants: 1
-            });
+        analyzedPositions.push(...localBatch.positions);
+        resolvedEngineSettings = withEngineSource(
+            engineSettings,
+            'local-stockfish',
+            true,
+            localBatch.localEngineMeta?.binaryPath || null
+        );
+    } else {
+        for (let index = 0; index < safeFenList.length; index += 1) {
+            const fen = safeFenList[index];
+            const normalizedFen = normalizeFenForEngine(fen);
 
-            const analysis = normalizeApiMove(response);
-            const bestMoveLan = analysis.lan || null;
+            try {
+                const response = await callChessApi({
+                    fen: normalizedFen,
+                    depth: engineSettings.depth,
+                    maxThinkingTime: engineSettings.maxThinkingTime,
+                    variants: 1
+                });
 
-            analyzedPositions.push({
-                index,
-                fen,
-                bestMoveLan,
-                bestMoveSan: analysis.san,
-                eval: analysis.eval,
-                depth: analysis.depth,
-                winChance: analysis.winChance,
-                mate: analysis.mate,
-                text: analysis.text
-            });
-        } catch (error) {
-            analyzedPositions.push({
-                index,
-                fen,
-                error: safeErrorMessage(error)
-            });
+                const analysis = normalizeApiMove(response);
+                const bestMoveLan = analysis.lan || null;
+
+                analyzedPositions.push({
+                    index,
+                    fen,
+                    bestMoveLan,
+                    bestMoveSan: analysis.san,
+                    eval: analysis.eval,
+                    depth: analysis.depth,
+                    winChance: analysis.winChance,
+                    mate: analysis.mate,
+                    text: analysis.text
+                });
+            } catch (error) {
+                const message = safeErrorMessage(error);
+                if (isApiDailyLimitError(message)) {
+                    markLocalEngineForToday();
+
+                    const localBatch = await analyzePositionsWithLocalEngine({
+                        fens: safeFenList,
+                        engineSettings
+                    });
+
+                    analyzedPositions.length = 0;
+                    analyzedPositions.push(...localBatch.positions);
+                    resolvedEngineSettings = withEngineSource(
+                        engineSettings,
+                        'local-stockfish',
+                        true,
+                        localBatch.localEngineMeta?.binaryPath || null
+                    );
+                    break;
+                }
+
+                analyzedPositions.push({
+                    index,
+                    fen,
+                    error: message
+                });
+            }
         }
     }
 
@@ -472,7 +696,7 @@ async function analyzeGame({
         white: {
             color: 'w',
             label: sanitizePlayerLabel(whiteLabel, 'White'),
-            elo: normalizedWhiteElo ?? engineSettings.elo,
+            elo: normalizedWhiteElo ?? resolvedEngineSettings.elo,
             moveCount: moveCountsByColor.white,
             averageCpl: whiteAverageCpl,
             gameRating: calculateGameRating(
@@ -485,7 +709,7 @@ async function analyzeGame({
         black: {
             color: 'b',
             label: sanitizePlayerLabel(blackLabel, 'Black'),
-            elo: normalizedBlackElo ?? engineSettings.elo,
+            elo: normalizedBlackElo ?? resolvedEngineSettings.elo,
             moveCount: moveCountsByColor.black,
             averageCpl: blackAverageCpl,
             gameRating: calculateGameRating(
@@ -504,7 +728,7 @@ async function analyzeGame({
         summary,
         summaryByColor,
         players,
-        engineSettings
+        engineSettings: resolvedEngineSettings
     };
 }
 
