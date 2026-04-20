@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chess Arena</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+</head>
+<body>
+    <div class="app-container">
+        <header>
+            <h1><i class="fas fa-chess-knight"></i> Chess Arena</h1>
+            <div id="status">Pick a mode to start</div>
+        </header>
+
+        <section class="setup-area" id="setup-area">
+            <div class="panel mode-panel">
+                <h3>Game Mode</h3>
+                <div class="mode-switch">
+                    <button id="modeMultiBtn" class="btn secondary active" type="button">Multiplayer</button>
+                    <button id="modeSingleBtn" class="btn secondary" type="button">Single Player vs Engine</button>
+                </div>
+                <p class="muted-note" style="margin-top:10px;">
+                    Multiplayer uses Socket.IO rooms. Single player uses chess-api.com Stockfish with custom Elo.
+                </p>
+            </div>
+
+            <div class="panel setup-panel" id="multiplayer-panel">
+                <h3>Multiplayer Setup</h3>
+                <div class="input-group" id="multiplayer-inputs">
+                    <label>Host Color
+                        <select id="hostColorSelect">
+                            <option value="random" selected>Random</option>
+                            <option value="white">White</option>
+                            <option value="black">Black</option>
+                        </select>
+                    </label>
+
+                    <button class="btn primary" id="createRoomBtn" type="button">Create Room</button>
+
+                    <p class="helper">OR join an existing room</p>
+
+                    <input type="text" id="roomIdInput" placeholder="Enter Room ID (for example: AB12CD)">
+                    <button class="btn secondary" id="joinRoomBtn" type="button">Join Room</button>
+                </div>
+
+                <div id="room-id-display" class="room-id-card">
+                    <div>Room ID: <span id="current-room-id" class="room-id-value"></span></div>
+                    <button class="btn primary" id="copyLinkBtn" style="margin-top:10px; width:100%;" type="button">Copy Invite Link</button>
+                    <span class="helper" style="display:block; margin-top:6px;">Share this link with your friend.</span>
+                </div>
+            </div>
+
+            <div class="panel setup-panel" id="single-player-panel" style="display:none;">
+                <h3>Single Player Setup</h3>
+                <div class="input-group">
+                    <label>Your Color
+                        <select id="singleColorSelect">
+                            <option value="white" selected>White</option>
+                            <option value="black">Black</option>
+                            <option value="random">Random</option>
+                        </select>
+                    </label>
+
+                    <label>Engine Elo
+                        <input type="number" id="engineEloInput" value="1200" min="600" max="2800" step="50">
+                    </label>
+
+                    <button class="btn primary" id="startSingleBtn" type="button">Start Single Player</button>
+                    <p class="helper">Elo is mapped to engine depth and thinking time.</p>
+                </div>
+            </div>
+        </section>
+
+        <section class="game-area" id="game-area" style="display:none;">
+            <div class="board-column">
+                <div class="player-bar" id="player-top">
+                    <div class="player-info"><i class="fas fa-user-circle"></i> <span>Black</span></div>
+                    <div class="timer" id="timer-b">10:00</div>
+                </div>
+
+                <div class="board-wrapper">
+                    <div class="coordinates rank-coords"></div>
+                    <div class="chessboard" id="board"></div>
+                    <div class="coordinates file-coords"></div>
+                </div>
+
+                <div class="player-bar" id="player-bottom">
+                    <div class="player-info"><i class="fas fa-user-circle"></i> <span>White</span></div>
+                    <div class="timer" id="timer-w">10:00</div>
+                </div>
+            </div>
+
+            <div class="game-info">
+                <div class="panel settings-panel">
+                    <h3><i class="fas fa-cog"></i> Game Setup</h3>
+                    <div class="inline-controls">
+                        <label>Time (min)
+                            <input type="number" id="timeInput" value="10" min="1" max="180">
+                        </label>
+                        <label>Increment (sec)
+                            <input type="number" id="incInput" value="0" min="0" max="60">
+                        </label>
+                    </div>
+                    <div class="inline-controls" style="margin-top:10px;">
+                        <button id="newGameBtn" class="btn primary" type="button"><i class="fas fa-play"></i> New Game</button>
+                        <button id="exitBtn" class="btn secondary" type="button"><i class="fas fa-door-open"></i> Exit</button>
+                    </div>
+                </div>
+
+                <div class="panel analysis-panel">
+                    <h3><i class="fas fa-brain"></i> Stockfish Analysis</h3>
+                    <div class="input-group">
+                        <label>Analysis Elo
+                            <input type="number" id="analysisEloInput" value="1200" min="600" max="2800" step="50">
+                        </label>
+
+                        <div class="inline-controls">
+                            <button id="analyzePositionBtn" class="btn secondary" type="button">Analyze Position</button>
+                            <button id="analyzeGameBtn" class="btn secondary" type="button">Analyze Played Game</button>
+                        </div>
+
+                        <label>Analyze Any Game (Paste PGN)
+                            <textarea id="pgnInput" rows="5" placeholder="[Event \"Casual Game\"]\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 ..."></textarea>
+                        </label>
+
+                        <button id="analyzePgnBtn" class="btn secondary" type="button">Analyze PGN</button>
+                    </div>
+
+                    <div id="analysisOutput" class="analysis-output">
+                        <div class="analysis-message">No analysis yet.</div>
+                    </div>
+                </div>
+
+                <div class="panel">
+                    <h3>Move History</h3>
+                    <div id="pgn" class="pgn-display"></div>
+                </div>
+
+                <div class="panel controls">
+                    <button id="flipBtn" class="btn secondary" type="button"><i class="fas fa-retweet"></i> Flip Board</button>
+                </div>
+
+                <div class="panel captures">
+                    <div id="captured-w" class="captured-pieces"></div>
+                    <div id="captured-b" class="captured-pieces"></div>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
