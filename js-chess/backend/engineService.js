@@ -321,6 +321,20 @@ function normalizeApiMove(apiResponse) {
     };
 }
 
+function buildChessApiPayload({ fen, engineSettings, overrides = {} }) {
+    const safeEngineSettings = engineSettings || {};
+
+    return {
+        fen,
+        // Keep a direct Elo hint for chess-api while retaining depth/time mapping.
+        elo: safeEngineSettings.elo,
+        depth: safeEngineSettings.depth,
+        maxThinkingTime: safeEngineSettings.maxThinkingTime,
+        variants: safeEngineSettings.variants || 1,
+        ...overrides
+    };
+}
+
 async function callChessApi(payload) {
     const response = await axios.post(CHESS_API_URL, payload, {
         timeout: CHESS_API_TIMEOUT_MS,
@@ -372,21 +386,25 @@ async function getEngineMove({ fen, elo }) {
     }
 
     try {
-        const response = await callChessApi({
-            fen: normalizedFen,
-            depth: engineSettings.depth,
-            maxThinkingTime: engineSettings.maxThinkingTime,
-            variants: 1
-        });
+        const response = await callChessApi(
+            buildChessApiPayload({
+                fen: normalizedFen,
+                engineSettings
+            })
+        );
 
         let move = normalizeApiMove(response);
         if (!move.from || !move.to) {
-            const retryResponse = await callChessApi({
-                fen: normalizedFen,
-                depth: Math.min(engineSettings.depth + 2, MAX_DEPTH),
-                maxThinkingTime: Math.min(engineSettings.maxThinkingTime + 20, MAX_THINKING_TIME_MS),
-                variants: 1
-            });
+            const retryResponse = await callChessApi(
+                buildChessApiPayload({
+                    fen: normalizedFen,
+                    engineSettings,
+                    overrides: {
+                        depth: Math.min(engineSettings.depth + 2, MAX_DEPTH),
+                        maxThinkingTime: Math.min(engineSettings.maxThinkingTime + 20, MAX_THINKING_TIME_MS)
+                    }
+                })
+            );
 
             move = normalizeApiMove(retryResponse);
             if (!move.from || !move.to) {
@@ -462,12 +480,12 @@ async function analyzePosition({ fen, elo }) {
     }
 
     try {
-        const response = await callChessApi({
-            fen: normalizedFen,
-            depth: engineSettings.depth,
-            maxThinkingTime: engineSettings.maxThinkingTime,
-            variants: 1
-        });
+        const response = await callChessApi(
+            buildChessApiPayload({
+                fen: normalizedFen,
+                engineSettings
+            })
+        );
 
         return {
             analysis: normalizeApiMove(response),
@@ -545,12 +563,12 @@ async function analyzeGame({
             const normalizedFen = normalizeFenForEngine(fen);
 
             try {
-                const response = await callChessApi({
-                    fen: normalizedFen,
-                    depth: engineSettings.depth,
-                    maxThinkingTime: engineSettings.maxThinkingTime,
-                    variants: 1
-                });
+                const response = await callChessApi(
+                    buildChessApiPayload({
+                        fen: normalizedFen,
+                        engineSettings
+                    })
+                );
 
                 const analysis = normalizeApiMove(response);
                 const bestMoveLan = analysis.lan || null;
